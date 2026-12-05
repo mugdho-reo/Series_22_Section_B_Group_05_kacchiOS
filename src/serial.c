@@ -1,6 +1,7 @@
 /* serial.c - Serial port driver (COM1) */
 #include "serial.h"
 #include "io.h"
+#include "string.h"
 
 #define COM1 0x3F8   /* I/O port base address for COM1 */
 
@@ -57,4 +58,31 @@ static int serial_received(void) {
 char serial_getc(void) {
     while (!serial_received());
     return inb(COM1);
+}
+
+bool serial_has_data(void) {
+    return serial_received() != 0;
+}
+
+void serial_put_dec(uint32_t value) {
+    char buf[16];
+    utoa(value, buf, 10);
+    serial_puts(buf);
+}
+
+void serial_put_int(int32_t value) {
+    char buf[16];
+    itoa(value, buf, 10);
+    serial_puts(buf);
+}
+
+void serial_put_hex(uint32_t value) {
+    char buf[16];
+    utoa(value, buf, 16);
+    serial_puts("0x");
+    size_t len = strlen(buf);
+    for (size_t i = len; i < 8; i++) {
+        serial_putc('0');
+    }
+    serial_puts(buf);
 }
