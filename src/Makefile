@@ -9,7 +9,7 @@ ASFLAGS = --32
 LDFLAGS = -m elf_i386
 
 OBJS = boot.o isr.o ctx_switch.o gdt.o interrupts.o \
-       kernel.o serial.o string.o memory.o scheduler.o
+       kernel.o serial.o string.o memory.o scheduler.o process.o
 
 all: kernel.elf
 
