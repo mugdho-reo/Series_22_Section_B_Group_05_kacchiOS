@@ -337,3 +337,56 @@ void process_print_table(void) {
     serial_puts("\n");
     irq_restore(flags);
 }
+
+/* Phase 5: per-process circular mailbox IPC. */
+bool ipc_send(int32_t dest_pid, uint32_t payload) {
+    uint32_t flags = irq_save();
+    pcb_t *dest = find_pid(dest_pid);
+    if (current_process == NULL || current_process->state != CURRENT ||
+        dest == NULL || dest->state == TERMINATED ||
+        dest->mail_count >= IPC_MAILBOX_SIZE) {
+        irq_restore(flags);
+        return false;
+    }
+    dest->mailbox[dest->mail_tail].sender_pid = current_process->pid;
+    dest->mailbox[dest->mail_tail].payload = payload;
+    dest->mail_tail = (dest->mail_tail + 1U) % IPC_MAILBOX_SIZE;
+    dest->mail_count++;
+    if (dest->state == BLOCKED && dest->wait_reason == WAIT_IPC) {
+        transition_locked(dest, READY);
+        dest->wait_reason = WAIT_NONE;
+    }
+    irq_restore(flags);
+    return true;
+}
+
+bool ipc_recv(ipc_msg_t *out, bool blocking) {
+    uint32_t flags;
+    pcb_t *p;
+    if (out == NULL) return false;
+    flags = irq_save();
+    p = current_process;
+    if (p == NULL || p->state != CURRENT) {
+        irq_restore(flags);
+        return false;
+    }
+    while (p->mail_count == 0U) {
+        if (!blocking || !wait_current_locked(BLOCKED, WAIT_IPC, 0U)) {
+            irq_restore(flags);
+            return false;
+        }
+    }
+    *out = p->mailbox[p->mail_head];
+    p->mail_head = (p->mail_head + 1U) % IPC_MAILBOX_SIZE;
+    p->mail_count--;
+    irq_restore(flags);
+    return true;
+}
+
+bool ipc_has_message(int32_t pid) {
+    uint32_t flags = irq_save();
+    pcb_t *p = find_pid(pid);
+    bool result = p != NULL && p->state != TERMINATED && p->mail_count != 0U;
+    irq_restore(flags);
+    return result;
+}

@@ -68,4 +68,9 @@ pcb_t *process_get_current(void);
 uint32_t process_get_count(void);
 void process_print_table(void);
 
+/* IPC: fixed-size uint32 payloads, FIFO delivery, false on failure. */
+bool ipc_send(int32_t dest_pid, uint32_t payload);
+bool ipc_recv(ipc_msg_t *out, bool blocking);
+bool ipc_has_message(int32_t pid);
+
 #endif
