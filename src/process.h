@@ -57,4 +57,20 @@ bool process_switch_to(int32_t pid);
 /* Returned pointers are borrowed: disable interrupts while using them. */
 pcb_t *process_get_at(uint32_t index);
 
+/* State transitions and utilities (Phase 5, commit 1). */
+bool process_set_state(int32_t pid, process_state_t state);
+bool process_block(void);
+bool process_unblock(int32_t pid);
+bool process_sleep(uint32_t ticks);
+void process_wake_sleepers(uint32_t now);
+pcb_t *process_get_by_pid(int32_t pid);
+pcb_t *process_get_current(void);
+uint32_t process_get_count(void);
+void process_print_table(void);
+
+/* IPC: fixed-size uint32 payloads, FIFO delivery, false on failure. */
+bool ipc_send(int32_t dest_pid, uint32_t payload);
+bool ipc_recv(ipc_msg_t *out, bool blocking);
+bool ipc_has_message(int32_t pid);
+
 #endif
