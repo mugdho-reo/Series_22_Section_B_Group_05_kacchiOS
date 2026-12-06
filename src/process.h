@@ -43,4 +43,18 @@ typedef struct {
 /* Process lifecycle (Phase 4). */
 void process_init(void);
 
+int32_t process_create(const char *name, void (*entry)(void), uint32_t priority);
+void *process_alloc_heap(int32_t pid, size_t size);
+bool process_terminate(int32_t pid);
+void process_exit(void) __attribute__((noreturn));
+void process_reap_terminated(void);
+
+/* Scheduler integration. The hook runs with interrupts disabled and must
+ * dispatch a READY process when the current one cannot continue. */
+typedef void (*process_reschedule_hook_t)(void);
+void process_register_reschedule_hook(process_reschedule_hook_t hook);
+bool process_switch_to(int32_t pid);
+/* Returned pointers are borrowed: disable interrupts while using them. */
+pcb_t *process_get_at(uint32_t index);
+
 #endif
