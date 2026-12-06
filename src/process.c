@@ -182,3 +182,158 @@ void process_reap_terminated(void) {
     }
     irq_restore(flags);
 }
+
+/* Phase 5: state transitions and process utilities. */
+static bool is_valid_transition(process_state_t from, process_state_t to) {
+    switch (from) {
+        case NEW: return to == READY;
+        case READY: return to == CURRENT || to == TERMINATED;
+        case CURRENT: return to == READY || to == BLOCKED ||
+                             to == SLEEPING || to == TERMINATED;
+        case BLOCKED:
+        case SLEEPING: return to == READY || to == TERMINATED;
+        case TERMINATED: return false;
+        default: return false;
+    }
+}
+
+static bool transition_locked(pcb_t *p, process_state_t to) {
+    if (p == NULL || !is_valid_transition(p->state, to)) return false;
+    p->state = to;
+    return true;
+}
+
+/* A real scheduler hook must select another READY process. On a failed
+ * handoff the original process is restored rather than left blocked. */
+static bool wait_current_locked(process_state_t state, process_wait_t reason,
+                                uint32_t wake_tick) {
+    pcb_t *p = current_process;
+    if (p == NULL || p->pid == 0 || p->state != CURRENT ||
+        reschedule_hook == NULL) return false;
+    p->wait_reason = reason;
+    p->wake_tick = wake_tick;
+    if (!transition_locked(p, state)) return false;
+    reschedule_hook();
+    if (current_process != p || p->state != CURRENT) {
+        /* Contract violation: no context switch took place. */
+        if (current_process == p) {
+            p->state = CURRENT;
+            p->wait_reason = WAIT_NONE;
+            p->wake_tick = 0U;
+        }
+        return false;
+    }
+    return true;
+}
+
+bool process_block(void) {
+    uint32_t flags = irq_save();
+    bool ok = wait_current_locked(BLOCKED, WAIT_MANUAL, 0U);
+    irq_restore(flags);
+    return ok;
+}
+
+bool process_unblock(int32_t pid) {
+    uint32_t flags = irq_save();
+    pcb_t *p = find_pid(pid);
+    bool ok = false;
+    if (p != NULL && p->state == BLOCKED && p->wait_reason == WAIT_MANUAL) {
+        ok = transition_locked(p, READY);
+        if (ok) p->wait_reason = WAIT_NONE;
+    }
+    irq_restore(flags);
+    return ok;
+}
+
+bool process_sleep(uint32_t ticks) {
+    uint32_t flags;
+    bool ok;
+    /* Restrict delay to half of the uint32 range for wrap-safe comparison. */
+    if (ticks == 0U || ticks > 0x7fffffffU) return false;
+    flags = irq_save();
+    ok = wait_current_locked(SLEEPING, WAIT_NONE, scheduler_get_ticks() + ticks);
+    irq_restore(flags);
+    return ok;
+}
+
+void process_wake_sleepers(uint32_t now) {
+    uint32_t i, flags = irq_save();
+    for (i = 1; i < MAX_PROCESSES; i++) {
+        pcb_t *p = &process_table[i];
+        if (p->used && p->state == SLEEPING &&
+            (uint32_t)(now - p->wake_tick) < 0x80000000U) {
+            transition_locked(p, READY);
+            p->wake_tick = 0U;
+        }
+    }
+    irq_restore(flags);
+}
+
+/* Scheduler dispatch, sleep deadlines and IPC wakeups use their dedicated
+ * APIs. This public setter supports manual block/unblock and termination. */
+bool process_set_state(int32_t pid, process_state_t state) {
+    uint32_t flags = irq_save();
+    pcb_t *p = find_pid(pid);
+    bool ok = false;
+    if (p != NULL && is_valid_transition(p->state, state)) {
+        if (state == TERMINATED) ok = process_terminate(pid);
+        else if (state == BLOCKED && p == current_process) ok = process_block();
+        else if (state == READY && p->state == BLOCKED) ok = process_unblock(pid);
+    }
+    irq_restore(flags);
+    return ok;
+}
+
+pcb_t *process_get_by_pid(int32_t pid) {
+    uint32_t flags = irq_save();
+    pcb_t *p = find_pid(pid);
+    irq_restore(flags);
+    return p;
+}
+
+pcb_t *process_get_current(void) {
+    uint32_t flags = irq_save();
+    pcb_t *p = current_process;
+    irq_restore(flags);
+    return p;
+}
+
+/* Includes the null process and terminated slots until they are reaped. */
+uint32_t process_get_count(void) {
+    uint32_t i, count = 0U, flags = irq_save();
+    for (i = 0; i < MAX_PROCESSES; i++) {
+        if (process_table[i].used) count++;
+    }
+    irq_restore(flags);
+    return count;
+}
+
+static const char *state_name(process_state_t state) {
+    switch (state) {
+        case NEW: return "NEW";
+        case READY: return "READY";
+        case CURRENT: return "CURRENT";
+        case BLOCKED: return "BLOCKED";
+        case SLEEPING: return "SLEEPING";
+        case TERMINATED: return "TERMINATED";
+        default: return "UNKNOWN";
+    }
+}
+
+void process_print_table(void) {
+    uint32_t i, flags = irq_save();
+    serial_puts("PID\tNAME\tSTATE\tPRIORITY\n");
+    for (i = 0; i < MAX_PROCESSES; i++) {
+        pcb_t *p = &process_table[i];
+        if (!p->used) continue;
+        serial_put_int(p->pid);
+        serial_puts("\t"); serial_puts(p->name);
+        serial_puts("\t"); serial_puts(state_name(p->state));
+        serial_puts("\t"); serial_put_dec(p->priority);
+        serial_puts("\n");
+    }
+    serial_puts("Total processes: ");
+    serial_put_dec(process_get_count());
+    serial_puts("\n");
+    irq_restore(flags);
+}

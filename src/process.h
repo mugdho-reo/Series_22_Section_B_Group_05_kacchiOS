@@ -57,4 +57,15 @@ bool process_switch_to(int32_t pid);
 /* Returned pointers are borrowed: disable interrupts while using them. */
 pcb_t *process_get_at(uint32_t index);
 
+/* State transitions and utilities (Phase 5, commit 1). */
+bool process_set_state(int32_t pid, process_state_t state);
+bool process_block(void);
+bool process_unblock(int32_t pid);
+bool process_sleep(uint32_t ticks);
+void process_wake_sleepers(uint32_t now);
+pcb_t *process_get_by_pid(int32_t pid);
+pcb_t *process_get_current(void);
+uint32_t process_get_count(void);
+void process_print_table(void);
+
 #endif
