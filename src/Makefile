@@ -3,12 +3,13 @@ CC = gcc
 LD = ld
 AS = as
 
-CFLAGS = -m32 -ffreestanding -O2 -Wall -Wextra -nostdinc \
+CFLAGS = -m32 -std=gnu11 -ffreestanding -O2 -Wall -Wextra -nostdinc \
          -fno-builtin -fno-stack-protector -I.
 ASFLAGS = --32
 LDFLAGS = -m elf_i386
 
-OBJS = boot.o kernel.o serial.o string.o memory.o
+OBJS = boot.o isr.o ctx_switch.o gdt.o interrupts.o \
+       kernel.o serial.o string.o memory.o scheduler.o
 
 all: kernel.elf
 
